@@ -15,12 +15,12 @@ const SECRET = 'votre_clé_secrète'; // stocke-la dans .env plus tard
 
 
 const transporter = nodemailer.createTransport({
-  host: 'Flam Maroc.nash-project.name', // Serveur SMTP de admin@Flam Maroc.nash-project.name
+  host: 'admin.flam-maroc.com', // Serveur SMTP de 
   port: 465, // Port SMTP
   secure: true, // Utiliser SSL
   auth: {
-    user: 'admin@Flam Maroc.nash-project.name', // Votre adresse e-mail
-    pass: '[wRe])c9Z,~-' // Votre mot de passe
+    user: 'admin@admin.flam-maroc.com', // Votre adresse e-mail
+    pass: 'userusernash' // Votre mot de passe
   }
 });
 // Route de login (POST)
@@ -28,7 +28,13 @@ router.post('/login', async (req, res) => {
   const { email, password } = req.body;
 
   try {
-    const user = await Utilisateur.findOne({ where: { email }, include: Role });
+    const user = await Utilisateur.findOne({ where: { email }, include: [
+        { model: Role },
+        { 
+          model: Dojo,
+          through: { attributes: [] }
+        }
+      ], });
     if (!user) return res.status(404).json({ message: 'Utilisateur non trouvé' });
 
     const valid = await bcrypt.compare(password, user.password);
@@ -42,6 +48,7 @@ router.post('/login', async (req, res) => {
       prenom: user.prenom,
       email: user.email,
       role: user.Role.titre,
+      dojos:user.Dojos,
       token
     });
   } catch (err) {
@@ -85,10 +92,10 @@ router.get('/init', async (req, res) => {
 // --- POST: Ajouter un utilisateur ---
 router.post('/add_user', async (req, res) => {
   try {
-    const { nom, prenom, email, password, roleId, dojoId } = req.body;
+    const { nom, prenom, email, password, roleId, dojos } = req.body;
 
     // Vérifie les champs obligatoires (sauf email)
-    if (!nom || !prenom || !password || !roleId || !dojoId) {
+    if (!nom || !prenom || !password || !roleId || !dojos) {
       return res.status(400).json({ message: 'Tous les champs obligatoires sont requis' });
     }
 
@@ -109,9 +116,12 @@ router.post('/add_user', async (req, res) => {
       prenom,
       email: email || null, // email peut être null
       password: hash,
-      roleId,
-      dojoId
+      roleId
     });
+
+    if (Array.isArray(dojos) && dojos.length > 0) {
+      await user.setDojos(dojos); // setCours est généré automatiquement par Sequelize
+    }
 
     // Envoi email seulement si email fourni
     if (email) {
@@ -131,9 +141,9 @@ router.post('/add_user', async (req, res) => {
       const htmlContent = await ejs.renderFile(emailTemplatePath, { user, password, dateString });
 
       const mailOptions = {
-        from: '"OJ Nice" <admin@Flam Maroc.nash-project.name>',
+        from: '"Flam" <admin@admin.flam-maroc.com>',
         to: email,
-        subject: 'Votre compte sur l\'application OJ Nice a été créé !',
+        subject: 'Votre compte sur l\'application Flam a été créé !',
         html: htmlContent
       };
 
@@ -202,9 +212,9 @@ router.post('/recuperer_utilisateur', async (req, res) => {
     const htmlContent = await ejs.renderFile(emailTemplatePath, { dateString,user,newPassword });
 
     const mailOptions = {
-      from: '"OJ Nice" <admin@Flam Maroc.nash-project.name>',
+      from: '"Flam" <admin@admin.flam-maroc.com>',
       to: email,
-      subject: 'Récupération du mot de passe sur votre compte OJ Nice',
+      subject: 'Récupération du mot de passe sur votre compte Flam',
       html: htmlContent
     };
     
@@ -241,8 +251,8 @@ router.delete('/delete_user/:id', async (req, res) => {
 router.put('/edit_user/:id', async (req, res) => {
   try {
     const id = req.params.id;
-    const { nom, prenom, email, roleId,dojoId } = req.body;
-
+    const { nom, prenom, email, roleId,dojos } = req.body;
+    console.log(dojos) //donne [ 1, 2 ]
     const user = await Utilisateur.findByPk(id);
     if (!user) {
       return res.status(404).json({ message: 'Utilisateur non trouvé' });
@@ -253,8 +263,9 @@ router.put('/edit_user/:id', async (req, res) => {
     if (prenom) user.prenom = prenom;
     if (email) user.email = email;
     if (roleId) user.roleId = roleId;
-    if (dojoId) user.dojoId = dojoId;
-
+    if (dojos !== undefined) {
+      await user.setDojos(dojos); // même si [], ça efface tout
+    }
     await user.save();
 
     res.json({ message: `Utilisateur ${id} modifié`, user });
@@ -292,7 +303,10 @@ router.get('/get_user/:id', async (req, res) => {
       where: { id: userId },
       include: [
         { model: Role },
-        { model: Dojo }
+        { 
+          model: Dojo,
+          through: { attributes: [] }
+        }
       ],
     });
 
@@ -317,7 +331,10 @@ router.get('/get_all_teacher_datas/:id', async (req, res) => {
       where: { id: userId,roleId: 2, },
       include: [
         { model: Role },
-        { model: Dojo },
+        { 
+          model: Dojo,
+          through: { attributes: [] }
+        },
         { model: Cours,
           include: [{ model: Dojo }],
         }

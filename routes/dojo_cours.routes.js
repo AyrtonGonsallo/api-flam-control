@@ -140,6 +140,38 @@ router.get('/get_all_cours', async (req, res) => {
   }
 });
 
+//  get_all_cours – récupérer tous les cours
+router.get('/get_all_cours_by_dojo/:dojo_id', async (req, res) => {
+  try {
+    const dojoId = req.params.dojo_id;   // ✔️ CORRECT
+
+    if (!dojoId) {
+      return res.status(400).json({ error: "Paramètre dojoId manquant" });
+    }
+
+    const cours = await Cours.findAll({
+      where: { dojoId:dojoId }, 
+      include: [
+        {
+          model: Dojo,
+          attributes: ['id', 'nom']
+        },
+        {
+          model: Utilisateur,
+          attributes: ['id', 'prenom', 'nom', 'email'],
+          through: { attributes: [] }
+        }
+      ]
+    });
+
+    res.json(cours);
+  } catch (error) {
+    console.error('Erreur get_all_cours_by_dojo :', error);
+    res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+
 //  get_cours – récupérer un cours par ID
 router.get('/get_cours/:id', async (req, res) => {
   try {

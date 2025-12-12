@@ -13,12 +13,12 @@ const SECRET = 'votre_clé_secrète'; // stocke-la dans .env plus tard
 
 
 const transporter = nodemailer.createTransport({
-  host: 'Flam Maroc.nash-project.name', // Serveur SMTP de admin@Flam Maroc.nash-project.name
+  host: 'admin.flam-maroc.com', // Serveur SMTP de 
   port: 465, // Port SMTP
   secure: true, // Utiliser SSL
   auth: {
-    user: 'admin@Flam Maroc.nash-project.name', // Votre adresse e-mail
-    pass: '[wRe])c9Z,~-' // Votre mot de passe
+    user: 'admin@admin.flam-maroc.com', // Votre adresse e-mail
+    pass: 'userusernash' // Votre mot de passe
   }
 });
 

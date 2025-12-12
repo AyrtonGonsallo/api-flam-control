@@ -7,7 +7,7 @@ const Cours = db.Cours;
 const Adherent = db.Adherent;
 const Appel = db.Appel;
 const { Op } = require('sequelize');
-
+const moment = require('moment');
 
 const { Sequelize,  } = require('sequelize');
 
@@ -115,9 +115,9 @@ router.get('/presence_par_dojo', async (req, res) => {
 let stats = {};
 
 appels.forEach(appel => {
-  const dojoId = appel.Adherent?.dojoId ?? null;
-const dojoName = appel.Adherent?.Dojo?.nom ?? null;
-const categorie = appel.Adherent?.categorie_age ?? null;
+  const dojoId = appel.Adherent?.dojoId ?? appel.id;
+const dojoName = appel.Adherent?.Dojo?.nom ?? appel.id;
+const categorie = appel.Adherent?.categorie_age ?? appel.id;
 
 
   if (!stats[dojoId]) {
@@ -256,8 +256,13 @@ router.get('/group_semaine_travail', async (req, res) => {
 
 router.get('/get_absences_consecutives', async (req, res) => {
   try {
+
+    let firstDate = new Date();
+    let currentWeekISO = getISOWeek(firstDate);
+    console.log("week",currentWeekISO)
     // Récupérer tous les appels groupés par adherentId et coursId, triés par id DESC
     const appels = await Appel.findAll({
+      where: { alert: 0 },  
       include: [
         {
           model: Adherent,
@@ -273,16 +278,16 @@ router.get('/get_absences_consecutives', async (req, res) => {
         }
       ],
       order: [
-        ['coursId', 'ASC'],
         ['adherentId', 'ASC'],
-        ['id', 'DESC']
+        ['semaine', 'ASC'],
+        ['date', 'ASC']
       ]
     });
 
     // Regrouper les appels par adherentId + coursId
     const groupedAppels = {};
     appels.forEach(appel => {
-      const key = `${appel.adherentId}_${appel.coursId}`;
+      const key = `${appel.adherentId} `;
       if (!groupedAppels[key]) {
         groupedAppels[key] = [];
       }
@@ -292,33 +297,33 @@ router.get('/get_absences_consecutives', async (req, res) => {
     // Détecter les absences consécutives
     const result = [];
 
-    Object.values(groupedAppels).forEach(appelGroup => {
-      let consecutiveAbsences = [];
+   Object.values(groupedAppels).forEach(appelGroup => {
+  const weeksWithAbsences = new Set();
 
-      appelGroup.forEach(appel => {
-        if (appel.status === false) {
-          consecutiveAbsences.push(appel);
-        } else {
-          if (consecutiveAbsences.length >= 2) {
-            result.push({
-              adherent: appel.Adherent,
-              cours: appel.Cours,
-              absences: [...consecutiveAbsences]
-            });
-          }
-          consecutiveAbsences = [];
-        }
-      });
+  appelGroup.forEach(appel => {
+    if (appel.status === false && appel.semaine) {
+      weeksWithAbsences.add(appel.semaine);
+    }
+  });
 
-      // Si la série se termine par des absences
-      if (consecutiveAbsences.length >= 2) {
-        result.push({
-          adherent: appelGroup[0].Adherent,
-          cours: appelGroup[0].Cours,
-          absences: [...consecutiveAbsences]
-        });
-      }
+  const absencesArray = Array.from(weeksWithAbsences);
+const maxAbsenceWeek = absencesArray.length > 0 ? Math.max(...absencesArray) : null;
+
+
+  // Si on a 2 semaines distinctes d'absence
+  if (weeksWithAbsences.size >= 2 && currentWeekISO>maxAbsenceWeek) {
+    // on récupère tous les appels absents pour info
+    const absences = appelGroup.filter(a => a.status === false);
+
+    result.push({
+      adherent: appelGroup[0].Adherent,
+      cours: appelGroup[0].Cours,
+      semaines_absentes: Array.from(weeksWithAbsences),
+      absences: absences
     });
+  }
+});
+
 
     res.status(200).json(result);
   } catch (error) {
@@ -329,6 +334,238 @@ router.get('/get_absences_consecutives', async (req, res) => {
 
 
 
+
+
+router.get('/get_historique', async (req, res) => {
+  try {
+  let firstDate = new Date();
+  let currentWeekISO = getISOWeek(firstDate);
+  console.log("week", currentWeekISO);
+
+  // Récupérer les appels pertinents
+  const appels = await Appel.findAll({
+    include: [
+        {
+          model: Adherent,
+          include: [
+            {
+              model: Dojo,
+              attributes: ['id', 'nom'],
+            }
+          ]
+        }
+      ],
+    where: {
+      alert: false,
+      semaine: { [Op.ne]: null },
+      titre_semaine: { [Op.ne]: null },
+    },
+    order: [
+      ['adherentId', 'ASC'],
+      ['semaine', 'ASC'],
+      ['date', 'ASC']
+    ]
+  });
+
+  // Grouper par adherent puis par semaine
+  const groupedParAdherent = {};
+
+  appels.forEach(appel => {
+    const adherentId = appel.adherentId;
+
+    if (!groupedParAdherent[adherentId]) {
+      groupedParAdherent[adherentId] = {
+        adherent: appel.Adherent,
+        semaines: {} // clé = semaine
+      };
+    }
+
+    const semaine = appel.semaine;
+
+    if (!groupedParAdherent[adherentId].semaines[semaine]) {
+      groupedParAdherent[adherentId].semaines[semaine] = {
+        semaine: semaine,
+        appels: []
+      };
+    }
+
+    groupedParAdherent[adherentId].semaines[semaine].appels.push(appel);
+  });
+
+  // Filtrer selon les absences
+  const filteredGrouped = {};
+
+  Object.entries(groupedParAdherent).forEach(([adherentId, data]) => {
+    const semaines = Object.values(data.semaines);
+
+    let numero_semaine_max = 0;
+    let nombre_semaines_absences = 0;
+
+    semaines.forEach(group => {
+      numero_semaine_max = Math.max(numero_semaine_max, group.semaine);
+      const semaine_absente = group.appels.some(appel => appel.status === false);
+      if (semaine_absente) nombre_semaines_absences += 1;
+    });
+
+    if (
+      (nombre_semaines_absences === 2 && numero_semaine_max < currentWeekISO) ||
+      (nombre_semaines_absences > 2)
+    ) {
+      filteredGrouped[adherentId] = {
+        adherent: data.adherent,
+        total:semaines.length,
+        semaines: semaines
+      };
+    }
+  });
+
+  res.status(200).json(filteredGrouped);
+
+} catch (error) {
+  console.error('Erreur lors de la récupération des absences consécutives :', error);
+  res.status(500).json({ message: 'Erreur serveur', error: error.message });
+}
+
+});
+
+
+
+router.get('/get_historique_by_adherent/:id', async (req, res) => {
+  try {
+
+     let firstDate = new Date();
+    let currentWeekISO = getISOWeek(firstDate);
+    console.log("week",currentWeekISO)
+    // Récupérer tous les appels groupés par adherentId par date et avec la semaine
+    const id = req.params.id;
+    const appels = await Appel.findAll({
+      where: {
+        adherentId:id,
+        alert:false,
+        semaine: { [Op.ne]: null },          
+        titre_semaine: { [Op.ne]: null },
+      }
+      ,
+      order: [
+        ['adherentId', 'ASC'],
+        ['semaine', 'ASC'],
+        ['date', 'ASC']
+      ]
+    });
+
+  
+
+    const groupedAppels = {};
+
+  // On parcourt tous les appels
+  appels.forEach(appel => {
+    const adherentKey = `${appel.adherentId} ${appel.semaine}`;
+    if (!groupedAppels[adherentKey]) {
+      groupedAppels[adherentKey] = [];
+    }
+
+    // Chercher si on a déjà un groupe pour cette semaine
+    let semaineGroup = groupedAppels[adherentKey].find(g => g.semaine === appel.semaine);
+
+    if (!semaineGroup) {
+      semaineGroup = { semaine: appel.semaine, appels: [] };
+      groupedAppels[adherentKey].push(semaineGroup);
+    }
+
+    // Ajouter l'appel dans le groupe semaine
+    semaineGroup.appels.push(appel);
+  });
+
+  let numero_semaine_max = 0;
+  let nombre_semaines_absences = 0;
+
+  Object.values(groupedAppels).forEach(semaineGroups => {
+    semaineGroups.forEach(group => {
+      const semaine = group.semaine;
+      numero_semaine_max = Math.max(numero_semaine_max, semaine);
+
+      const appels = group.appels;
+
+      // On considère la semaine comme absente si au moins un appel est false
+      const semaine_absente = appels.some(appel => appel.status === false);
+
+      if (semaine_absente) {
+        nombre_semaines_absences += 1;
+      }
+    })
+  });
+
+  // Comparaison avec la semaine actuelle
+  if (nombre_semaines_absences === 2 && numero_semaine_max < currentWeekISO) {
+    console.log("2 absences avant cette semaine", nombre_semaines_absences);
+    //on envoi
+  } 
+  else if (nombre_semaines_absences === 2 && numero_semaine_max >= currentWeekISO) {
+    console.log("plus de 2 absences mais on attend la semaine prochaine", nombre_semaines_absences);
+    //on envoie rien
+  }
+  else if (nombre_semaines_absences > 2) {
+    console.log("plus de 2 absences", nombre_semaines_absences);
+    //on envoi 
+  }
+
+
+    
+
+    res.status(200).json(groupedAppels);
+  } catch (error) {
+    console.error('Erreur lors de la récupération des absences consécutives :', error);
+    res.status(500).json({ message: 'Erreur serveur', error: error.message });
+  }
+});
+
+
+router.get('/update_semaine_appels', async (req, res) => {
+  try {
+    // Récupérer 100 appels avec semaine ou titre_semaine vide
+    const appels = await Appel.findAll({
+      where: {
+        [Op.or]: [
+          { semaine: 0 },
+          { titre_semaine: null },
+        ],
+      },
+      order: [['id', 'ASC']],
+      limit: 100,
+    });
+
+    if (appels.length === 0) {
+      return res.json({ message: "Aucun appel restant à traiter." });
+    }
+
+    for (const appel of appels) {
+      if (!appel.date) continue;
+
+      const date = moment(appel.date).locale('fr'); // mettre en français
+
+      // Calculer la semaine réelle dans l'année
+      // Ici on prend la semaine ISO (lundi = début de semaine)
+      const semaine = date.isoWeek(); 
+
+      // Titre semaine, par exemple "Semaine 50 - Décembre 2025"
+      const titre_semaine = `Semaine ${semaine} - ${date.format('MMMM YYYY')}`;
+
+      // Mettre à jour l'appel
+      await appel.update({
+        semaine,
+        titre_semaine,
+      });
+    }
+
+    res.json({
+      message: `${appels.length} appels mis à jour avec la semaine.`,
+    });
+
+  } catch (error) {
+    console.error('Erreur update_semaine_appels :', error);
+    res.status(500).json({ error: error.message });
+  }
+});
 
 
 

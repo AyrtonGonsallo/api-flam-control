@@ -27,11 +27,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.INTEGER,
         allowNull: false,
         field: 'roleId'
-        },
-        dojoId: {
-        type: DataTypes.INTEGER,
-        allowNull: true,
-        field: 'dojoId'
         }
     }, 
     {
@@ -45,7 +40,11 @@ module.exports = (sequelize, DataTypes) => {
 
   Utilisateur.associate = (models) => {
     Utilisateur.belongsTo(models.Role, { foreignKey: 'roleId' });
-    Utilisateur.belongsTo(models.Dojo, { foreignKey: 'dojoId' });
+    Utilisateur.belongsToMany(models.Dojo, {
+      through: 'UtilisateurDojo',
+      foreignKey: 'utilisateurId',
+      otherKey: 'dojoId'
+    });
     Utilisateur.belongsToMany(models.Cours, {
     through: 'CoursProf',
     foreignKey: 'utilisateurId',

@@ -39,12 +39,12 @@ function formatDateFR(dateStr) {
 
     // 2️⃣ Configurer Nodemailer (exemple SMTP)
     const transporter = nodemailer.createTransport({
-      host: 'Flam Maroc.nash-project.name', // Serveur SMTP de admin@Flam Maroc.nash-project.name
+      host: 'admin.flam-maroc.com', // Serveur SMTP de 
       port: 465, // Port SMTP
       secure: true, // Utiliser SSL
       auth: {
-        user: 'admin@Flam Maroc.nash-project.name', // Votre adresse e-mail
-        pass: '[wRe])c9Z,~-' // Votre mot de passe
+        user: 'admin@admin.flam-maroc.com', // Votre adresse e-mail
+        pass: 'userusernash' // Votre mot de passe
       }
     });
 
@@ -65,7 +65,7 @@ function formatDateFR(dateStr) {
       // 4️⃣ Envoi email
       try {
         await transporter.sendMail({
-          from:  '"OJ Nice" <admin@Flam Maroc.nash-project.name>',
+          from:  '"Flam" <admin@admin.flam-maroc.com>',
           //to: adherent.avert || "ayrtongonsallo444@gmail.com", // à ajuster
           to: "ayrtongonsallo444@gmail.com",
           subject: `Avertissement : ${avert.totalAbscences} absences consécutives`,

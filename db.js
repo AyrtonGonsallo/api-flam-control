@@ -1,7 +1,7 @@
 // db.js
 const { Sequelize, DataTypes } = require('sequelize');
 
-const sequelize = new Sequelize('sc3mala4322_admin_flam', 'sc3mala4322_admin_flam', '{*j;%K0=Z65(', {
+const sequelize = new Sequelize('sc3mala4322_admin_flam_dev', 'sc3mala4322_admin_flam', '{*j;%K0=Z65(', {
   host: '109.234.165.210',
   dialect: 'mysql'
 });
@@ -21,6 +21,7 @@ db.Adherent  = require('./models/adherent.model')(sequelize, DataTypes);
 db.Appel  = require('./models/appel.model')(sequelize, DataTypes);
 db.Parametre  = require('./models/parametre.model')(sequelize, DataTypes);
 db.CoursAdherent  = require('./models/CoursAdherent.model')(sequelize, DataTypes);
+db.UtilisateurDojo  = require('./models/UtilisateurDojo.model')(sequelize, DataTypes);
 db.EmailAvertissement  = require('./models/EmailAvertissement.model')(sequelize, DataTypes);
 
 // Associer les relations
@@ -29,3 +30,5 @@ Object.keys(db).forEach(model => {
 });
 
 module.exports = db;
+
+

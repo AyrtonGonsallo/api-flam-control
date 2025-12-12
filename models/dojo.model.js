@@ -22,7 +22,11 @@ module.exports = (sequelize, DataTypes) => {
 
   Dojo.associate = (models) => {
   Dojo.hasMany(models.Cours, { foreignKey: 'dojoId' });
-  Dojo.hasMany(models.Utilisateur, { foreignKey: 'dojoId' });
+  Dojo.belongsToMany(models.Utilisateur, {
+      through: 'UtilisateurDojo',
+      foreignKey: 'dojoId',
+      otherKey: 'utilisateurId'
+    });
 };
 
   return Dojo;

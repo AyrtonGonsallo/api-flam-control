@@ -21,6 +21,21 @@ module.exports = (sequelize, DataTypes) => {
         unique: false,
         allowNull: false
         },
+        semaine: {
+        type: DataTypes.INTEGER,
+        unique: false,
+        allowNull: true
+        },
+        titre_semaine: {
+        type: DataTypes.STRING,
+        unique: false,
+        allowNull: true
+        },
+        alert: {
+        type: DataTypes.BOOLEAN,// true present, false absent
+        unique: false,
+        allowNull: false
+        },
         adherentId: {
         type: DataTypes.INTEGER,
         allowNull: false,

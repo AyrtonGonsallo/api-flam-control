@@ -79,6 +79,36 @@ router.get('/get_adherents', async (req, res) => {
   }
 });
 
+router.get('/get_adherents_by_dojo/:dojo_id', async (req, res) => {
+  try {
+
+    const dojoId = req.params.dojo_id;   // ✔️ CORRECT
+
+    if (!dojoId) {
+      return res.status(400).json({ error: "Paramètre dojoId manquant" });
+    }
+    const adherents = await Adherent.findAll({
+      where: { dojoId:dojoId }, 
+      include: [
+        {
+          model: Cours,
+          through: { attributes: [] }, // pour ne pas afficher CoursAdherent
+        },
+        {
+          model: Dojo,
+          attributes: ['id', 'nom']     // facultatif si tu veux afficher le dojo
+        }
+      ]
+    });
+
+    res.status(200).json(adherents);
+  } catch (error) {
+    console.error('Erreur lors de la récupération des adhérents :', error);
+    res.status(500).json({ message: 'Erreur serveur', error: error.message });
+  }
+});
+
+
 
 router.get('/get_adherent/:id', async (req, res) => {
   const { id } = req.params;
@@ -252,10 +282,175 @@ router.get('/adherents_by_teacher/:userId', async (req, res) => {
   }
 });
 
+const joursMap = {
+  "Dimanche": 0,
+  "Lundi": 1,
+  "Mardi": 2,
+  "Mercredi": 3,
+  "Jeudi": 4,
+  "Vendredi": 5,
+  "Samedi": 6
+};
+
+// fonction pour obtenir la date du prochain jour correspondant au nom du cours
+function getDateCours(jourStr) {
+  const targetDay = joursMap[jourStr];
+  if (targetDay === undefined) throw new Error("Jour invalide");
+
+  const now = new Date();
+  const todayDay = now.getDay();
+
+  // calcul de la différence (peut être négatif si déjà passé cette semaine)
+  const diff = targetDay - todayDay;
+
+  const dateCours = new Date();
+  dateCours.setDate(now.getDate() + diff);
+
+  return dateCours.toISOString().split('T')[0]; // format YYYY-MM-DD
+}
+
+router.get('/get_course_date/:coursId', async (req, res) => {
+  const { coursId } = req.params;
+  
+
+  try {
+    const cours = await Cours.findByPk(coursId, {
+      include: [
+        {
+          model: Adherent,
+          through: { attributes: [] },
+          include: [
+            {
+              model: Dojo,
+              attributes: ['id', 'nom'],
+            }
+          ]
+        }
+      ],
+    });
+
+    if (!cours) {
+      return res.status(404).json({ message: 'Cours non trouvé.' });
+    }
+    const today = getDateCours(cours.jour);
+       res.status(200).json({"date":today});
+  } catch (error) {
+    console.error('Erreur lors de la récupération/création des appels :', error);
+    res.status(500).json({ message: 'Erreur serveur', error: error.message });
+  }
+});
 
 router.get('/adherents_by_cours_with_appels/:coursId', async (req, res) => {
   const { coursId } = req.params;
-  const today = new Date().toISOString().split('T')[0]; // format YYYY-MM-DD
+  
+
+  try {
+    const cours = await Cours.findByPk(coursId, {
+      include: [
+        {
+          model: Adherent,
+          through: { attributes: [] },
+          include: [
+            {
+              model: Dojo,
+              attributes: ['id', 'nom'],
+            }
+          ]
+        }
+      ],
+    });
+
+    if (!cours) {
+      return res.status(404).json({ message: 'Cours non trouvé.' });
+    }
+    const today = getDateCours(cours.jour);
+    
+
+    const adherents = cours.Adherents;
+
+    // Récupération des appels existants pour la date d'aujourd'hui
+    const appelsExistants = await Appel.findAll({
+      where: {
+        coursId: coursId,
+        date: today,
+        adherentId: {
+          [Op.in]: adherents.map(a => a.id),
+        },
+      }
+    });
+
+    // Création d'une map pour les appels existants
+    const appelMap = {};
+    appelsExistants.forEach(appel => {
+      appelMap[appel.adherentId] = appel;
+    });
+
+    // Création d'appels absents manquants
+    for (const adherent of adherents) {
+      if (!appelMap[adherent.id]) {
+        const nouvelAppel = await Appel.create({
+          date: today,
+          status: false,
+          alert:false,
+          coursId: coursId,
+          adherentId: adherent.id
+        });
+        appelMap[adherent.id] = nouvelAppel;
+      }
+    }
+
+    // ✅ Récupérer les appels ponctuels du même cours, même jour
+    const appelsPonctuels = await Appel.findAll({
+      where: {
+        coursId: coursId,
+        date: today,
+        type: "ponctuel"
+      },
+      include: [
+        { model: Adherent },
+        { model: Cours }
+      ],
+      order: [['adherentId', 'ASC']]
+    });
+
+    // Optionnel : tu peux les fusionner avec appelMap si besoin
+    appelsPonctuels.forEach(appel => {
+      appelMap[appel.adherentId] = appel; // remplace / écrase l'appel normal
+    });
+
+    // ✅ Construction de la réponse
+    let result = adherents.map(adherent => ({
+      adherent,
+      appel: appelMap[adherent.id],
+    }));
+
+    // ✅ Ajouter les adhérents ponctuels non-inscrits au cours
+    appelsPonctuels.forEach(appel => {
+      // si l'adhérent n'est pas déjà dans le cours
+      if (!appelMap[appel.adherentId] || !adherents.find(a => a.id === appel.adherentId)) {
+
+        result.push({
+          adherent: appel.Adherent, // vient du include
+          appel
+        });
+      }
+    });
+
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error('Erreur lors de la récupération/création des appels :', error);
+    res.status(500).json({ message: 'Erreur serveur', error: error.message });
+  }
+});
+
+
+router.post('/create_adherents_by_cours_with_appels', async (req, res) => {
+  const { coursId, date } = req.body; // récupère date et coursId depuis POST
+
+  if (!coursId || !date) {
+    return res.status(400).json({ message: 'coursId et date requis.' });
+  }
 
   try {
     const cours = await Cours.findByPk(coursId, {
@@ -279,46 +474,72 @@ router.get('/adherents_by_cours_with_appels/:coursId', async (req, res) => {
 
     const adherents = cours.Adherents;
 
-    // Récupération des appels existants pour la date d'aujourd'hui
+    // Récupération des appels existants pour la date donnée
     const appelsExistants = await Appel.findAll({
       where: {
         coursId: coursId,
-        date: today,
+        date: date,
         adherentId: {
           [Op.in]: adherents.map(a => a.id),
         },
       }
     });
 
-    // Création d'une map pour les appels existants
     const appelMap = {};
     appelsExistants.forEach(appel => {
       appelMap[appel.adherentId] = appel;
     });
 
-    const appelsManquants = [];
-
+    // Création d'appels manquants
     for (const adherent of adherents) {
       if (!appelMap[adherent.id]) {
-        // Créer un appel absent si inexistant
         const nouvelAppel = await Appel.create({
-          date: today,
+          date: date,
           status: false,
+          alert:false,
           coursId: coursId,
-
           adherentId: adherent.id
         });
         appelMap[adherent.id] = nouvelAppel;
       }
     }
 
-    // Reconstituer la réponse
-    const result = adherents.map(adherent => ({
+    // Récupérer les appels ponctuels du même cours et même jour
+    const appelsPonctuels = await Appel.findAll({
+      where: {
+        coursId: coursId,
+        date: date,
+        type: "ponctuel"
+      },
+      include: [
+        { model: Adherent },
+        { model: Cours }
+      ],
+      order: [['adherentId', 'ASC']]
+    });
+
+    appelsPonctuels.forEach(appel => {
+      appelMap[appel.adherentId] = appel;
+    });
+
+    // Construction de la réponse
+    let result = adherents.map(adherent => ({
       adherent,
       appel: appelMap[adherent.id],
     }));
 
+    // Ajouter les adhérents ponctuels non-inscrits au cours
+    appelsPonctuels.forEach(appel => {
+      if (!adherents.find(a => a.id === appel.adherentId)) {
+        result.push({
+          adherent: appel.Adherent,
+          appel
+        });
+      }
+    });
+
     res.status(200).json(result);
+
   } catch (error) {
     console.error('Erreur lors de la récupération/création des appels :', error);
     res.status(500).json({ message: 'Erreur serveur', error: error.message });
@@ -368,9 +589,27 @@ router.post('/upsert_appel', async (req, res) => {
     return res.status(400).json({ message: 'Données incomplètes (status, adherentId, coursId requis).' });
   }
 
-  const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
 
   try {
+    const cours = await Cours.findByPk(coursId, {
+      include: [
+        {
+          model: Adherent,
+          through: { attributes: [] },
+          include: [
+            {
+              model: Dojo,
+              attributes: ['id', 'nom'],
+            }
+          ]
+        }
+      ],
+    });
+
+    if (!cours) {
+      return res.status(404).json({ message: 'Cours non trouvé.' });
+    }
+    const today = getDateCours(cours.jour);
     // Rechercher un appel existant pour ce jour
     const existingAppel = await Appel.findOne({
       where: { adherentId, coursId, date: today },
@@ -389,6 +628,7 @@ router.post('/upsert_appel', async (req, res) => {
         status,
         adherentId,
         coursId,
+        alert:false,
         date: today,
       });
     }
@@ -533,7 +773,10 @@ router.get('/get_appels_by_adherent/:adherentId', async (req, res) => {
           model: Cours,
         }
       ],
-      order: [['date', 'DESC']]
+      order: [
+        ['semaine', 'DESC'],
+        ['date', 'DESC']
+      ]
     });
 
     res.status(200).json(appels);
@@ -560,6 +803,48 @@ router.delete('/delete_appel/:id', async (req, res) => {
     res.status(500).json({ message: 'Erreur serveur', error: error.message });
   }
 });
+
+router.delete('/delete_adherent/:id', async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const add = await Adherent.findByPk(id);
+    if (!add) {
+      return res.status(404).json({ message: 'Appel non trouvé.' });
+    }
+
+    await add.destroy();
+    res.status(200).json({ message: 'add supprimé avec succès.' });
+  } catch (error) {
+    console.error('Erreur lors de la suppression de l’adherent :', error);
+    res.status(500).json({ message: 'Erreur serveur', error: error.message });
+  }
+});
+
+router.delete('/delete_appels_by_cours_and_date', async (req, res) => {
+  const { coursId, date } = req.body; // POST ou DELETE avec JSON
+
+  if (!coursId || !date) {
+    return res.status(400).json({ message: 'coursId et date requis.' });
+  }
+
+  try {
+    const nbSupprimes = await Appel.destroy({
+      where: {
+        coursId: coursId,
+        date: date
+      }
+    });
+
+    res.status(200).json({ 
+      message: `${nbSupprimes} appel(s) supprimé(s) avec succès.` 
+    });
+  } catch (error) {
+    console.error('Erreur lors de la suppression des appels :', error);
+    res.status(500).json({ message: 'Erreur serveur', error: error.message });
+  }
+});
+
 
 router.put('/edit_appel/:id', async (req, res) => {
   const { id } = req.params;
@@ -643,7 +928,25 @@ router.post('/add_appel_ponctuel', async (req, res) => {
   }
 
   try {
-    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+    const cours = await Cours.findByPk(coursId, {
+      include: [
+        {
+          model: Adherent,
+          through: { attributes: [] },
+          include: [
+            {
+              model: Dojo,
+              attributes: ['id', 'nom'],
+            }
+          ]
+        }
+      ],
+    });
+
+    if (!cours) {
+      return res.status(404).json({ message: 'Cours non trouvé.' });
+    }
+    const today = getDateCours(cours.jour);
 
    
 
@@ -664,6 +967,7 @@ router.post('/add_appel_ponctuel', async (req, res) => {
       date:today,
       adherentId: adhrerent_id,
       coursId,
+      alert:false,
       type: 'ponctuel'
     });
 
@@ -718,6 +1022,7 @@ router.post('/creer_adherent_and_add_appel_ponctuel', async (req, res) => {
       date: today,
       adherentId: newAdherent.id,
       coursId,
+      alert:false,
       type: 'ponctuel',
     });
 
@@ -793,11 +1098,13 @@ router.post('/import_adherents', upload.single('file'), async (req, res) => {
       if (row.cours) {
         const coursIds = row.cours
           .toString()
+        .replace(/[.;]/g, ',')
           .split(',')
           .map(id => parseInt(id.trim()))
           .filter(Boolean);
         if (coursIds.length) {
           await adherent.setCours(coursIds);
+          console.log(`Cours  : ${row.cours}`);
           console.log(`Cours associés : ${coursIds.join(', ')}`);
         } else {
           console.warn(`Aucun cours valide pour ${row.nom} ${row.prenom}`);
