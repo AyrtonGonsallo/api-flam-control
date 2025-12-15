@@ -57,10 +57,10 @@ module.exports = (sequelize, DataTypes) => {
     Adherent.belongsTo(models.Dojo, { foreignKey: 'dojoId' });
     Adherent.hasMany(models.Appel, { foreignKey: 'adherentId' });
     Adherent.belongsToMany(models.Cours, {
-  through: 'CoursAdherent',
-  foreignKey: 'adherentId',
-  otherKey: 'coursId'
-});
+      through: 'CoursAdherent',
+      foreignKey: 'adherentId',
+      otherKey: 'coursId',
+    });
   };
 
   return Adherent;

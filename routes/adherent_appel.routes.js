@@ -5,6 +5,7 @@ const Dojo = db.Dojo;
 const Utilisateur = db.Utilisateur;
 const Cours = db.Cours;
 const Adherent = db.Adherent;
+const CoursAdherent = db.CoursAdherent;
 const Appel = db.Appel;
 const { Op } = require('sequelize');
 const multer = require('multer');
@@ -812,9 +813,20 @@ router.delete('/delete_adherent/:id', async (req, res) => {
     if (!add) {
       return res.status(404).json({ message: 'Appel non trouvé.' });
     }
+    const nbappelsSupprimes = await Appel.destroy({
+      where: {
+        adherentId: id,
+      }
+    });
+
+    const nbcoursadhSupprimes = await CoursAdherent.destroy({
+      where: {
+        adherentId: id,
+      }
+    });
 
     await add.destroy();
-    res.status(200).json({ message: 'add supprimé avec succès.' });
+    res.status(200).json({ message: `addhérent supprimé avec succès. Appels(${nbappelsSupprimes}), Cours(${nbcoursadhSupprimes})` });
   } catch (error) {
     console.error('Erreur lors de la suppression de l’adherent :', error);
     res.status(500).json({ message: 'Erreur serveur', error: error.message });

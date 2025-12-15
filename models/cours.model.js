@@ -49,10 +49,11 @@ module.exports = (sequelize, DataTypes) => {
     otherKey: 'utilisateurId'
   });
   Cours.belongsToMany(models.Adherent, {
-  through: 'CoursAdherent',
-  foreignKey: 'coursId',
-  otherKey: 'adherentId'
-});
+    through: 'CoursAdherent',
+    foreignKey: 'coursId',
+    otherKey: 'adherentId',
+  });
+
   };
 
  

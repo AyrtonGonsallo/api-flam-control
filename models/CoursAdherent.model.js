@@ -6,7 +6,7 @@ module.exports = (sequelize, DataTypes) => {
       references: {
         model: 'Cours',
         key: 'id'
-      }
+      },
     },
     adherentId: {
       type: DataTypes.INTEGER,
@@ -14,8 +14,9 @@ module.exports = (sequelize, DataTypes) => {
       references: {
         model: 'Adherent',
         key: 'id'
-      }
-    }
+      },
+    },
+    
   }, {
     tableName: 'CoursAdherent',
     timestamps: false

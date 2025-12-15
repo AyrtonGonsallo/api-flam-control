@@ -403,7 +403,7 @@ router.get('/get_historique', async (req, res) => {
 
     semaines.forEach(group => {
       numero_semaine_max = Math.max(numero_semaine_max, group.semaine);
-      const semaine_absente = group.appels.some(appel => appel.status === false);
+      const semaine_absente = group.appels.every(appel => appel.status === false);
       if (semaine_absente) nombre_semaines_absences += 1;
     });
 
@@ -487,7 +487,7 @@ router.get('/get_historique_by_adherent/:id', async (req, res) => {
       const appels = group.appels;
 
       // On considère la semaine comme absente si au moins un appel est false
-      const semaine_absente = appels.some(appel => appel.status === false);
+      const semaine_absente = appels.every(appel => appel.status === false);
 
       if (semaine_absente) {
         nombre_semaines_absences += 1;
