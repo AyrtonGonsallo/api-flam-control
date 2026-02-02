@@ -601,6 +601,17 @@ router.get('/update_semaine_appels', async (req, res) => {
 });
 
 
+//creer une route get_stats_profs (id prof) qui prends les cours du prof
 
+
+// http://localhost:3000/api/dojo_cours/get_cours/1  les profs sont dans utilisateurs
+
+// prends les cours du prof
+
+//http://localhost:3000/api/adherents/get_appels
+
+// tous les appels de ces cours par date (semaine actuelle et passee)
+
+// compter les presences
 
 module.exports = router;
