@@ -362,7 +362,6 @@ router.get('/get_historique', async (req, res) => {
     },
     order: [
       ['adherentId', 'ASC'],
-      ['semaine', 'ASC'],
       ['date', 'ASC']
     ]
   });
@@ -379,17 +378,21 @@ router.get('/get_historique', async (req, res) => {
         semaines: {} // clé = semaine
       };
     }
+ const date = new Date(appel.date);
+    const annee = date.getFullYear();
+  const semaine = appel.semaine;
 
-    const semaine = appel.semaine;
+  // clé unique année + semaine
+  const semaineKey = `${annee}-${semaine}`;
 
-    if (!groupedParAdherent[adherentId].semaines[semaine]) {
-      groupedParAdherent[adherentId].semaines[semaine] = {
+    if (!groupedParAdherent[adherentId].semaines[semaineKey]) {
+      groupedParAdherent[adherentId].semaines[semaineKey] = {
         semaine: semaine,
         appels: []
       };
     }
 
-    groupedParAdherent[adherentId].semaines[semaine].appels.push(appel);
+    groupedParAdherent[adherentId].semaines[semaineKey].appels.push(appel);
   });
 
   // Filtrer selon les absences
@@ -400,20 +403,31 @@ router.get('/get_historique', async (req, res) => {
 
     let numero_semaine_max = 0;
     let nombre_semaines_absences = 0;
+    let max_semaines_absences = 0;
 
     semaines.forEach(group => {
       numero_semaine_max = Math.max(numero_semaine_max, group.semaine);
       const semaine_absente = group.appels.every(appel => appel.status === false);
-      if (semaine_absente) nombre_semaines_absences += 1;
+      if (semaine_absente) {
+        nombre_semaines_absences += 1;
+        max_semaines_absences = Math.max(
+          max_semaines_absences,
+          nombre_semaines_absences
+        );
+      } else {
+        nombre_semaines_absences = 0;
+      }
+
+     
     });
 
     if (
-      (nombre_semaines_absences === 2 && numero_semaine_max < currentWeekISO) ||
-      (nombre_semaines_absences > 2)
+      (max_semaines_absences === 2 ) ||
+      (max_semaines_absences > 2)
     ) {
       filteredGrouped[adherentId] = {
         adherent: data.adherent,
-        total:semaines.length,
+        total:max_semaines_absences,
         semaines: semaines
       };
     }
@@ -448,8 +462,9 @@ router.get('/get_historique_by_adherent/:id', async (req, res) => {
       ,
       order: [
         ['adherentId', 'ASC'],
+        ['date', 'ASC'],
         ['semaine', 'ASC'],
-        ['date', 'ASC']
+        
       ]
     });
 
@@ -477,35 +492,53 @@ router.get('/get_historique_by_adherent/:id', async (req, res) => {
   });
 
   let numero_semaine_max = 0;
-  let nombre_semaines_absences = 0;
+let nombre_semaines_absences = 0;
+let max_semaines_absences = 0;
 
-  Object.values(groupedAppels).forEach(semaineGroups => {
-    semaineGroups.forEach(group => {
-      const semaine = group.semaine;
-      numero_semaine_max = Math.max(numero_semaine_max, semaine);
+Object.values(groupedAppels).forEach(semaineGroups => {
+  semaineGroups.forEach(group => {
+    const semaine = group.semaine;
+    numero_semaine_max = Math.max(numero_semaine_max, semaine);
 
-      const appels = group.appels;
+    const appels = group.appels;
 
-      // On considère la semaine comme absente si au moins un appel est false
-      const semaine_absente = appels.every(appel => appel.status === false);
+    // semaine absente si TOUS les appels sont false
+    const semaine_absente = appels.every(appel => appel.status === false);
 
-      if (semaine_absente) {
-        nombre_semaines_absences += 1;
-      }
-    })
+    if (semaine_absente) {
+      nombre_semaines_absences += 1;
+      max_semaines_absences = Math.max(
+        max_semaines_absences,
+        nombre_semaines_absences
+      );
+    } else {
+      nombre_semaines_absences = 0;
+    }
+
+    console.log(
+      "semaine", semaine,
+      "absences consécutives", nombre_semaines_absences,
+      "max", max_semaines_absences
+    );
   });
+});
+
+console.log("MAX semaines d'absence consécutives :", max_semaines_absences);
+
 
   // Comparaison avec la semaine actuelle
-  if (nombre_semaines_absences === 2 && numero_semaine_max < currentWeekISO) {
-    console.log("2 absences avant cette semaine", nombre_semaines_absences);
+  //if (max_semaines_absences === 2 && numero_semaine_max < currentWeekISO) {
+  if (max_semaines_absences === 2 ) {
+    console.log("2 absences avant cette semaine", max_semaines_absences);
     //on envoi
   } 
-  else if (nombre_semaines_absences === 2 && numero_semaine_max >= currentWeekISO) {
+  else if (max_semaines_absences === 2 ) {
+  //else if (max_semaines_absences === 2 && numero_semaine_max >= currentWeekISO) {
     console.log("plus de 2 absences mais on attend la semaine prochaine", nombre_semaines_absences);
     //on envoie rien
   }
-  else if (nombre_semaines_absences > 2) {
-    console.log("plus de 2 absences", nombre_semaines_absences);
+  else if (max_semaines_absences > 2) {
+    console.log("plus de 2 absences", max_semaines_absences);
     //on envoi 
   }
 

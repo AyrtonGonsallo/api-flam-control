@@ -20,6 +20,9 @@ app.get('/', (req, res) => {
     res_string="Bienvenue sur l’API de Contrôle de Présences de flam ! <br>"
     res_string+="http://localhost:3000/api/auth/init <br>"
     res_string+="http://localhost:3000/api/auth/utilisateurs <br>"
+    res_string+="https://api.flam-maroc.com/api/statistiques/update_semaine_appels <br>"
+    res_string+="http://localhost:3000/api/statistiques/get_historique <br>"
+    res_string+="http://localhost:3000/api/statistiques/get_historique_by_adherent/1 <br>"
     res_string+="http://localhost:3000/ <br>"
   res.send(res_string);
 
