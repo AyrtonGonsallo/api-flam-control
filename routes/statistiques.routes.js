@@ -8,8 +8,14 @@ const Adherent = db.Adherent;
 const Appel = db.Appel;
 const { Op } = require('sequelize');
 const moment = require('moment');
+const profStatsService = require('../services/stats');
 
 const { Sequelize,  } = require('sequelize');
+const {
+  getStatsByProf,
+  getGlobalRatesByProf
+} = require('../services/stats');
+
 
 
 
@@ -262,7 +268,7 @@ router.get('/get_absences_consecutives', async (req, res) => {
     console.log("week",currentWeekISO)
     // Récupérer tous les appels groupés par adherentId et coursId, triés par id DESC
     const appels = await Appel.findAll({
-      where: { alert: 0 },  
+      where: { 	appel_deja_comptabilise: 0 },  
       include: [
         {
           model: Adherent,
@@ -336,6 +342,7 @@ const maxAbsenceWeek = absencesArray.length > 0 ? Math.max(...absencesArray) : n
 
 
 
+
 router.get('/get_historique', async (req, res) => {
   try {
   let firstDate = new Date();
@@ -356,7 +363,7 @@ router.get('/get_historique', async (req, res) => {
         }
       ],
     where: {
-      alert: false,
+      appel_deja_comptabilise: false,
       semaine: { [Op.ne]: null },
       titre_semaine: { [Op.ne]: null },
     },
@@ -455,7 +462,7 @@ router.get('/get_historique_by_adherent/:id', async (req, res) => {
     const appels = await Appel.findAll({
       where: {
         adherentId:id,
-        alert:false,
+          appel_deja_comptabilise:false,
         semaine: { [Op.ne]: null },          
         titre_semaine: { [Op.ne]: null },
       }
@@ -503,7 +510,7 @@ Object.values(groupedAppels).forEach(semaineGroups => {
     const appels = group.appels;
 
     // semaine absente si TOUS les appels sont false
-    const semaine_absente = appels.every(appel => appel.status === false);
+    const semaine_absente = appels.every(appel => appel.alert === true);
 
     if (semaine_absente) {
       nombre_semaines_absences += 1;
@@ -552,46 +559,82 @@ console.log("MAX semaines d'absence consécutives :", max_semaines_absences);
   }
 });
 
-
 router.get('/update_semaine_appels', async (req, res) => {
   try {
-    // Récupérer 100 appels avec semaine ou titre_semaine vide
-    const appels = await Appel.findAll({
-      where: {
-        [Op.or]: [
-          { semaine: 0 },
-          { titre_semaine: null },
-        ],
-      },
-      order: [['id', 'ASC']],
-      limit: 100,
-    });
 
-    if (appels.length === 0) {
-      return res.json({ message: "Aucun appel restant à traiter." });
+    const DEBUT_SAISON = moment("2025-12-01");
+
+    let totalTraites = 0;
+    const BATCH_SIZE = 200;
+
+    // ===== FONCTION SAISON (une seule fois) =====
+    function calculerSaison(date) {
+      const annee = date.year();
+      const mois = date.month() + 1;
+
+      if (mois >= 12) {
+        return `${annee}-${annee + 1}`;
+      } else {
+        return `${annee - 1}-${annee}`;
+      }
     }
 
-    for (const appel of appels) {
-      if (!appel.date) continue;
+    while (true) {
 
-      const date = moment(appel.date).locale('fr'); // mettre en français
-
-      // Calculer la semaine réelle dans l'année
-      // Ici on prend la semaine ISO (lundi = début de semaine)
-      const semaine = date.isoWeek(); 
-
-      // Titre semaine, par exemple "Semaine 50 - Décembre 2025"
-      const titre_semaine = `Semaine ${semaine} - ${date.format('MMMM YYYY')}`;
-
-      // Mettre à jour l'appel
-      await appel.update({
-        semaine,
-        titre_semaine,
+      const appels = await Appel.findAll({
+        where: {
+          [Op.or]: [
+            { semaine: 0 },
+            { titre_semaine: "" },
+            { titre_semaine: null },
+            { saison: "" },
+            { saison: null }
+          ],
+        },
+        order: [['id', 'ASC']],
+        limit: BATCH_SIZE,
+        raw: true
       });
+
+      if (appels.length === 0) break;
+
+      const updates = appels.map(appel => {
+
+        if (!appel.date) return null;
+
+        const date = moment(appel.date).locale('fr');
+
+        // ===== 1) SAISON DYNAMIQUE =====
+        const saison = calculerSaison(date);
+
+        // ===== 2) SEMAINE CONTINUE =====
+        const diffSemaines = date.diff(DEBUT_SAISON, 'weeks');
+        const semaine = diffSemaines + 1;
+
+        // ===== 3) TIMESTAMP DU LUNDI =====
+        const debutSemaine = date.clone().startOf('isoWeek');
+        const timestamp = debutSemaine.unix();
+
+        // ===== 4) TITRE =====
+        const titre_semaine =
+          `Semaine ${semaine} – ${date.format('MMMM YYYY')}`;
+
+        return Appel.update(
+          { semaine, titre_semaine, timestamp, saison },
+          { where: { id: appel.id } }
+        );
+
+      }).filter(Boolean);
+
+      await Promise.all(updates);
+
+      totalTraites += appels.length;
+
+      await new Promise(r => setTimeout(r, 50));
     }
 
     res.json({
-      message: `${appels.length} appels mis à jour avec la semaine.`,
+      message: `${totalTraites} appels mis à jour.`,
     });
 
   } catch (error) {
@@ -599,6 +642,71 @@ router.get('/update_semaine_appels', async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
+
+
+router.get('/get_stats_profs/:id', async (req, res) => {
+  try {
+    const data = await profStatsService.getStatsByProf(req.params.id);
+    res.json(data);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+
+//stats pour chque cours
+router.get('/get_stats_profs/:id', async (req, res) => {
+  try {
+
+    const profId = parseInt(req.params.id);
+
+    if (isNaN(profId)) {
+      return res.status(400).json({
+        message: "ID prof invalide"
+      });
+    }
+
+    const data = await getStatsByProf(profId);
+
+    res.json(data);
+
+  } catch (e) {
+
+    console.error("Erreur stats prof:", e);
+
+    res.status(500).json({
+      error: e.message
+    });
+  }
+});
+
+//stats globel pour tout les cours
+router.get('/get_stats_profs/:id/global', async (req, res) => {
+  try {
+
+    const profId = parseInt(req.params.id);
+
+    if (isNaN(profId)) {
+      return res.status(400).json({
+        message: "ID prof invalide"
+      });
+    }
+
+    const data = await getGlobalRatesByProf(profId);
+
+    res.json(data);
+
+  } catch (e) {
+
+    console.error("Erreur taux global prof:", e);
+
+    res.status(500).json({
+      error: e.message
+    });
+  }
+});
+
 
 
 //creer une route get_stats_profs (id prof) qui prends les cours du prof
@@ -613,5 +721,112 @@ router.get('/update_semaine_appels', async (req, res) => {
 // tous les appels de ces cours par date (semaine actuelle et passee)
 
 // compter les presences
+// Récupérer TOUS les appels sans filtre
+router.get('/get_all_appels', async (req, res) => {
+  try {
+    const appels = await Appel.findAll({
+      include: [
+        {
+          model: Adherent,
+          attributes: ['id', 'nom', 'prenom']
+        },
+        {
+          model: Cours,
+          attributes: ['id', 'jour', 'heure']
+        }
+      ],
+      order: [
+        ['timestamp', 'ASC'],   // tri principal
+        ['date', 'ASC']         // sécurité
+      ]
+    });
+
+    res.status(200).json(appels);
+
+  } catch (error) {
+    console.error('Erreur get_all_appels :', error);
+    res.status(500).json({
+      message: 'Erreur serveur',
+      error: error.message
+    });
+  }
+});
+
+router.post('/comptabiliser_absences', async (req, res) => {
+
+try {
+
+  const { saison, adherentId } = req.body;
+
+  const where = {
+    saison
+  };
+
+  if (adherentId) {
+    where.adherentId = adherentId;
+  }
+
+  // 1) Récupérer les appels
+  const appels = await Appel.findAll({
+    where,
+    order: [
+      ['adherentId', 'ASC'],
+      ['timestamp', 'ASC']
+    ]
+  });
+
+  // 2) Grouper par adherent + semaine
+  const groupes = {};
+
+  for (const a of appels) {
+
+    const key = `${a.adherentId}-${a.timestamp}`;
+
+    if (!groupes[key]) {
+      groupes[key] = {
+        appels: [],
+        aUneAlerte: false
+      };
+    }
+
+    groupes[key].appels.push(a);
+
+    if (a.alert === true) {
+      groupes[key].aUneAlerte = true;
+    }
+  }
+
+  // 3) Détecter semaines absentes
+  let totalUpdates = 0;
+
+  for (const g of Object.values(groupes)) {
+
+    // 👉 Semaine absente
+    if (g.aUneAlerte) {
+
+      for (const appel of g.appels) {
+
+        if (!appel.alert) {
+
+          await appel.update({ alert: true });
+          totalUpdates++;
+        }
+      }
+    }
+  }
+
+  res.json({
+    message: `${totalUpdates} appels mis à jour`,
+    total: totalUpdates
+  });
+
+} catch (e) {
+
+  res.status(500).json({ error: e.message });
+}
+
+});
+
+
 
 module.exports = router;

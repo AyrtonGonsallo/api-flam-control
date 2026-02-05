@@ -31,11 +31,20 @@ module.exports = (sequelize, DataTypes) => {
         unique: false,
         allowNull: true
         },
-        alert: {
+        appel_deja_comptabilise: {
         type: DataTypes.BOOLEAN,// true present, false absent
         unique: false,
         allowNull: false
         },
+      timestamp: {
+        type: DataTypes.BIGINT,
+        allowNull: true
+      },
+      saison: {
+        type: DataTypes.STRING,
+        allowNull: true
+      },
+
         adherentId: {
         type: DataTypes.INTEGER,
         allowNull: false,

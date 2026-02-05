@@ -759,33 +759,11 @@ router.get('/get_distincts_appel_dates_by_cours/:coursId', async (req, res) => {
   }
 });
 
-
-router.get('/get_appels_by_adherent/:adherentId', async (req, res) => {
-  const { adherentId } = req.params;
-
-  try {
-    const appels = await Appel.findAll({
-      where: { adherentId },  // ✅ filtre par coursId
-      include: [
-        {
-          model: Adherent,
-        },
-        {
-          model: Cours,
-        }
-      ],
-      order: [
-        ['semaine', 'DESC'],
-        ['date', 'DESC']
-      ]
-    });
-
-    res.status(200).json(appels);
-  } catch (error) {
-    console.error('Erreur lors de la récupération des appels :', error);
-    res.status(500).json({ message: 'Erreur serveur', error: error.message });
-  }
-});
+const appelController = require('../controller/appel.controller');
+router.get(
+  '/get_appels_by_adherent/:adherentId',
+  appelController.getAppelsByAdherent
+);
 
 
 router.delete('/delete_appel/:id', async (req, res) => {
@@ -1135,6 +1113,20 @@ router.post('/import_adherents', upload.single('file'), async (req, res) => {
     res.status(500).json({ error: 'Erreur lors de l\'import' });
   }
 });
+
+
+
+module.exports = router;
+
+
+const appelCtrl = require('../controller/appel.controller');
+const adherentCtrl = require('../controller/adherent.controller');
+
+
+router.get('/generate-report', adherentCtrl.generateReport);
+router.get('/annees', appelCtrl.getAnnees);
+
+router.get('/adherents/:id/dojo', adherentCtrl.getDojoAdherent);
 
 
 
