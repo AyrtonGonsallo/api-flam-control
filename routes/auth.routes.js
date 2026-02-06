@@ -49,6 +49,7 @@ router.post('/login', async (req, res) => {
       email: user.email,
       role: user.Role.titre,
       dojos:user.Dojos,
+      dojo_id:user.Dojos[0].id,
       token
     });
   } catch (err) {

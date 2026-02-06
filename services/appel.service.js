@@ -94,8 +94,8 @@ static async getAppelsByAdherent(adherentId) {
         }
       ],
       order: [
-        ['semaine', 'DESC'],
-        ['date', 'DESC']
+        ['date', 'DESC'],
+        ['timestamp', 'DESC'],
       ]
     });
 
